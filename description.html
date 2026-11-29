@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapleClips Descriptions</title>
+<link rel="icon" href="assets/Twitch.png">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px 16px; text-align: center; cursor: pointer; }
+  .drop.over { border-color: var(--accent); }
+  .drop strong { display: block; font-size: 16px; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+  td input[type=text] { padding: 6px 8px; font-size: 13.5px; }
+  .tablewrap { overflow-x: auto; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; color: #fff; white-space: nowrap; }
+  .tag.tw { background: var(--purple); } .tag.yt { background: var(--red); } .tag.unk { background: #8e8e93; }
+  pre.out { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line);
+            border-radius: 8px; padding: 12px; font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 0; }
+  .seqtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .seqtabs button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 99px;
+                    padding: 6px 12px; font: inherit; cursor: pointer; }
+  .seqtabs button.on { background: var(--accent); border-color: var(--accent); color: #1d1d1f; }
+  .hidden { display: none; }
+  details.panel summary { cursor: pointer; }
+  .toggle { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 6px; padding: 4px 8px;
+            font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <nav><span class="brand">MapleClips</span><a href="lower-thirds.html">Lower thirds</a><a href="description.html" class="on">Descriptions</a></nav>
+  <h1>Description from a finished edit</h1>
+  <p class="sub">In Premiere: File › Export › Final Cut Pro XML. Drop the XML here. Creators and clippers are read from the
+    lower-third PNGs in timeline order, so the list matches the final cut.</p>
+
+  <section class="panel">
+    <label class="drop" id="drop">
+      <strong>Drop the edit XML here</strong>
+      <span class="hint">or click to choose a file. It's read in your browser and never uploaded.</span>
+      <input type="file" id="file" accept=".xml,text/xml" class="hidden">
+    </label>
+    <p class="status" id="status"></p>
+  </section>
+
+  <section class="panel hidden" id="result">
+    <div class="seqtabs" id="seqtabs"></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h2 style="margin:0">Description</h2>
+      <button class="btn" id="copy" type="button">Copy</button>
+    </div>
+    <pre class="out" id="out"></pre>
+  </section>
+
+  <details class="panel hidden" id="renamedBox">
+    <summary><strong id="renamedTitle">Other PNGs</strong></summary>
+    <p class="hint">These PNGs on the timeline aren't named <code>title---channel---clipper.png</code>. Most are images or
+      screenshots; leave those blank. If one is a lower third you renamed (e.g. <code>kbh.png</code>), fill in who to credit.
+      Answers are remembered in this browser.</p>
+    <div class="tablewrap"><table><thead><tr><th>PNG</th><th>Channel</th><th>Clipper</th><th>YouTube?</th></tr></thead>
+      <tbody id="renamed"></tbody></table></div>
+  </details>
+
+  <section class="panel hidden" id="chanBox">
+    <h2>Channels</h2>
+    <p class="hint">Checked automatically: a Twitch account with that name, otherwise a YouTube handle. Edit any link and the
+      description updates. Edits are remembered in this browser.</p>
+    <div class="tablewrap"><table><thead><tr><th>Channel</th><th></th><th>Link</th><th></th></tr></thead>
+      <tbody id="chans"></tbody></table></div>
+  </section>
+</main>
+
+<script>
+// YouTube channels from past weeks (the sheet's "@" channels). Overridden per channel by your edits below.
+const KNOWN_YT = ["cheesuchan597", "kbhexe", "raktgms", "rtreehouse", "treehousedoko", "xavierplays_gaming", "yibyeol", "zibys"];
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const linkEdits = store.get("mc-links", {});           // channel (lowercase) -> link
+const renamedEdits = store.get("mc-renamed", {          // png name (lowercase) -> {channel, clipper, yt}
+  "kbh.png": { channel: "kbhexe", clipper: "kbh_exe", yt: true },
+  "secondary.png": { channel: "Sunyhero", clipper: "SunyHero", yt: false },
+});
+
+const $ = id => document.getElementById(id);
+let seqs = [], active = 0, unnamed = [];
+const auto = new Map();                                   // channel lowercase -> {link, kind} (looked up)
+
+// ---- XML parsing (mirrors description_from_xml.py) ----
+function parse(text) {
+  let doc = new DOMParser().parseFromString(text, "text/xml");
+  if (!doc.querySelector("parsererror")) return [doc, false];
+  // Cut off while copying: close it after the main sequence's video tracks, where every lower third lives
+  const stack = [], re = /<(\/?)([A-Za-z0-9_]+)[^>]*?(\/?)>/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const [, close, tag, self] = m;
+    if (self) continue;
+    if (close) { stack.pop(); continue; }
+    stack.push(tag);
+    if (stack.join("/") === "xmeml/sequence/media/audio") {
+      doc = new DOMParser().parseFromString(text.slice(0, m.index) + "</media></sequence></xmeml>", "text/xml");
+      if (!doc.querySelector("parsererror")) return [doc, true];
+      break;
+    }
+  }
+  throw new Error("This XML is cut off before the video tracks end. Re-export or re-copy it.");
+}
+const kids = (el, tag) => [...el.children].filter(c => c.tagName === tag);
+const kid = (el, path) => path.split("/").reduce((e, t) => e && kids(e, t)[0], el);
+const txt = (el, path) => (kid(el, path)?.textContent ?? "").trim();
+
+function topSequences(doc) {
+  const root = doc.documentElement, out = [...kids(root, "sequence")];
+  const proj = kid(root, "project/children");
+  if (proj) out.push(...kids(proj, "sequence"));
+  doc.querySelectorAll("bin > children > sequence").forEach(s => out.includes(s) || out.push(s));
+  return out.filter(s => kid(s, "media/video"));
+}
+
+function lowerThirds(seq) {
+  const found = [];
+  for (const tr of kids(kid(seq, "media/video"), "track")) {
+    let lastTrans = null;
+    for (const c of tr.children) {
+      if (c.tagName === "transitionitem") { lastTrans = c; continue; }
+      if (c.tagName !== "clipitem") continue;
+      const n = txt(c, "name");
+      if (n.toLowerCase().endsWith(".png")) {
+        let start = parseInt(txt(c, "start"));
+        // Premiere writes start = -1 when a transition (e.g. Glitch) sits on the clip's head
+        if (start < 0 && lastTrans) start = parseInt(txt(lastTrans, "start"));
+        found.push([start, n]);
+      }
+      lastTrans = null;
+    }
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  const rows = [], seen = new Set();
+  for (const [, n] of found) {
+    if (seen.has(n)) continue;                         // same graphic cut into pieces
+    seen.add(n);
+    const base = n.slice(0, -4), parts = base.split("---");
+    if (parts.length === 3) rows.push({ channel: parts[1].trim(), clipper: parts[2].trim() });
+    else rows.push({ png: n });
+  }
+  return rows;
+}
+
+// ---- Channel links ----
+async function twitchExists(login) {
+  try {
+    const t = (await (await fetch(`https://decapi.me/twitch/avatar/${encodeURIComponent(login)}`)).text()).trim();
+    return /^https?:\/\//.test(t);
+  } catch (e) { return null; }
+}
+async function youtubeExists(handle) {
+  try { const r = await fetch(`https://unavatar.io/youtube/${encodeURIComponent(handle)}?fallback=false`); return r.ok; }
+  catch (e) { return null; }
+}
+async function lookup(name, forceYt) {
+  const key = name.toLowerCase(), handle = name.replace(/^@/, "").replace(/\s+/g, "");
+  if (auto.has(key)) return;
+  if (forceYt || name.startsWith("@") || KNOWN_YT.includes(handle.toLowerCase())) {
+    auto.set(key, { link: `https://youtube.com/@${handle}`, kind: "yt" }); return;
+  }
+  const login = handle.toLowerCase();
+  auto.set(key, { link: `https://twitch.tv/${login}`, kind: "pending" });
+  if (await twitchExists(login)) { auto.set(key, { link: `https://twitch.tv/${login}`, kind: "tw" }); return; }
+  if (await youtubeExists(handle)) { auto.set(key, { link: `https://youtube.com/@${handle}`, kind: "yt" }); return; }
+  auto.set(key, { link: name, kind: "unk" });
+}
+const linkFor = name => linkEdits[name.toLowerCase()] || auto.get(name.toLowerCase())?.link || name;
+
+// ---- Rows with renamed PNGs filled in ----
+function resolvedRows(rows) {
+  return rows.map(r => {
+    if (!r.png) return r;
+    const e = renamedEdits[r.png.toLowerCase()];
+    return e && e.channel ? { channel: e.channel, clipper: e.clipper || "", yt: e.yt } : null;
+  }).filter(Boolean);
+}
+
+function description(rows) {
+  const creators = [], seen = new Set();
+  for (const r of rows) {
+    const k = r.channel.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k); creators.push(linkFor(r.channel));
+  }
+  const clippers = [], seenC = new Set();
+  for (const r of rows) {
+    const c = r.clipper.trim(), k = c.toLowerCase();
+    if (c && !seenC.has(k) && k !== "anonymous") { seenC.add(k); clippers.push(c); }
+  }
+  return "Featuring Creators:\n" + creators.join("\n") + "\n\n🎬 Shoutout to all the amazing Clippers! " + clippers.join(", ") + "\n";
+}
+
+// ---- UI ----
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+function renderAll() {
+  if (!seqs.length) return;
+  $("seqtabs").innerHTML = seqs.length > 1
+    ? seqs.map((s, i) => `<button type="button" data-i="${i}" class="${i === active ? "on" : ""}">${esc(s.name)} (${resolvedRows(s.rows).length})</button>`).join("")
+    : `<span class="hint">Sequence <strong>${esc(seqs[0].name)}</strong>: ${resolvedRows(seqs[0].rows).length} lower thirds</span>`;
+  const rows = resolvedRows(seqs[active].rows);
+  $("out").textContent = description(rows);
+
+  const chans = [], seen = new Set();
+  rows.forEach(r => { const k = r.channel.toLowerCase(); if (!seen.has(k)) { seen.add(k); chans.push(r.channel); } });
+  const tag = n => {
+    const link = linkFor(n), a = auto.get(n.toLowerCase());
+    if (a?.kind === "pending" && !linkEdits[n.toLowerCase()]) return `<span class="tag unk">checking…</span>`;
+    return /youtube\.com/.test(link) ? `<span class="tag yt">YouTube</span>` : /twitch\.tv/.test(link)
+      ? `<span class="tag tw">Twitch</span>` : `<span class="tag unk">not found</span>`;
+  };
+  $("chans").innerHTML = chans.map(n => `<tr><td>${esc(n)}</td><td>${tag(n)}</td>
+      <td><input type="text" data-chan="${esc(n)}" value="${esc(linkFor(n))}"></td>
+      <td><button class="toggle" type="button" data-swap="${esc(n)}">Swap</button></td></tr>`).join("");
+  $("chanBox").classList.remove("hidden");
+
+  const pngs = [...new Set(seqs[active].rows.filter(r => r.png).map(r => r.png))];
+  $("renamedBox").classList.toggle("hidden", !pngs.length);
+  const mapped = pngs.filter(p => renamedEdits[p.toLowerCase()]?.channel).length;
+  $("renamedTitle").textContent = `Other PNGs on the timeline (${pngs.length}` + (mapped ? `, ${mapped} credited)` : ")");
+  // keep credited ones at the top
+  pngs.sort((a, b) => !!renamedEdits[b.toLowerCase()]?.channel - !!renamedEdits[a.toLowerCase()]?.channel);
+  $("renamed").innerHTML = pngs.map(p => {
+    const e = renamedEdits[p.toLowerCase()] || {};
+    return `<tr><td>${esc(p)}</td>
+      <td><input type="text" data-png="${esc(p)}" data-f="channel" value="${esc(e.channel || "")}" placeholder="channel"></td>
+      <td><input type="text" data-png="${esc(p)}" data-f="clipper" value="${esc(e.clipper || "")}" placeholder="clipper"></td>
+      <td><input type="checkbox" data-png="${esc(p)}" data-f="yt" ${e.yt ? "checked" : ""}></td></tr>`;
+  }).join("");
+  $("result").classList.remove("hidden");
+}
+
+async function resolveChannels() {
+  const all = seqs.flatMap(s => resolvedRows(s.rows));
+  const names = [...new Map(all.map(r => [r.channel.toLowerCase(), r])).values()];
+  let done = 0;
+  await Promise.all(names.map(async r => {
+    await lookup(r.channel, r.yt);
+    $("status").textContent = `Checking channels… ${++done}/${names.length}`;
+  }));
+  const unk = names.filter(r => auto.get(r.channel.toLowerCase())?.kind === "unk" && !linkEdits[r.channel.toLowerCase()]);
+  $("status").textContent = unk.length
+    ? `Not found on Twitch or YouTube, fix by hand below: ${unk.map(r => r.channel).join(", ")}`
+    : "Done. Every channel was found.";
+  $("status").classList.toggle("warn", unk.length > 0);
+  renderAll();
+}
+
+async function load(file) {
+  $("status").classList.remove("warn");
+  $("status").textContent = `Reading ${file.name}…`;
+  try {
+    const [doc, cut] = parse(await file.text());
+    seqs = topSequences(doc).map(s => ({ name: txt(s, "name") || "sequence", rows: lowerThirds(s) })).filter(s => s.rows.length);
+    if (!seqs.length) throw new Error("No lower-third PNGs found on any video track.");
+    active = 0; renderAll();
+    if (cut) $("status").textContent = "This XML was cut off, but the video tracks are complete, so the description is still right.";
+    await resolveChannels();
+  } catch (e) { $("status").textContent = e.message; $("status").classList.add("warn"); }
+}
+
+$("file").addEventListener("change", e => e.target.files[0] && load(e.target.files[0]));
+const drop = $("drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && load(e.dataTransfer.files[0]); });
+
+$("seqtabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { active = +b.dataset.i; renderAll(); } });
+$("chans").addEventListener("change", e => {
+  const n = e.target.dataset.chan; if (!n) return;
+  const v = e.target.value.trim();
+  if (v && v !== auto.get(n.toLowerCase())?.link) linkEdits[n.toLowerCase()] = v; else delete linkEdits[n.toLowerCase()];
+  store.set("mc-links", linkEdits); renderAll();
+});
+$("chans").addEventListener("click", e => {
+  const n = e.target.dataset.swap; if (!n) return;
+  const h = n.replace(/^@/, "").replace(/\s+/g, "");
+  linkEdits[n.toLowerCase()] = /youtube\.com/.test(linkFor(n)) ? `https://twitch.tv/${h.toLowerCase()}` : `https://youtube.com/@${h}`;
+  store.set("mc-links", linkEdits); renderAll();
+});
+$("renamed").addEventListener("change", async e => {
+  const p = e.target.dataset.png; if (!p) return;
+  const k = p.toLowerCase(), cur = renamedEdits[k] || {};
+  cur[e.target.dataset.f] = e.target.type === "checkbox" ? e.target.checked : e.target.value.trim();
+  renamedEdits[k] = cur; store.set("mc-renamed", renamedEdits);
+  await resolveChannels();
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("out").textContent); $("copy").textContent = "Copied"; }
+  catch (e) { $("copy").textContent = "Select and copy"; }
+  setTimeout(() => $("copy").textContent = "Copy", 1500);
+});
+</script>
+</body>
+</html>

@@ -1,4 +1,16 @@
-# MapleClips Lower Thirds
+# MapleClips Graphics Generation
+
+Browser tools for the weekly MapleClips videos: `index.html` links to both pages.
+
+- **Lower thirds** (`lower-thirds.html`): see below.
+- **Descriptions** (`description.html`): drop a finished Premiere XML (File › Export › Final Cut Pro XML). It reads the `title---channel---clipper.png` lower thirds in timeline order and writes the "Featuring Creators" list plus the clipper shoutout, the same as `description_from_xml.py`.
+  - Each channel is checked as a Twitch login first, then as a YouTube handle.
+  - Any link can be edited or swapped between Twitch and YouTube.
+  - PNGs you renamed in Premiere can be credited by hand.
+  - Edits are remembered in your browser.
+  - Cut-off XMLs work as long as the video tracks are complete.
+
+## Lower thirds
 
 A static page that makes MapleClips lower-third PNGs in the browser. They're 1088×356 and transparent, the same layout the weekly Python build makes, so they drop straight onto V3 in Premiere.
 
