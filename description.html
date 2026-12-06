@@ -49,7 +49,11 @@
     <div class="seqtabs" id="seqtabs"></div>
     <div class="row" style="justify-content:space-between;margin-bottom:8px">
       <h2 style="margin:0">Description</h2>
-      <button class="btn" id="copy" type="button">Copy</button>
+      <div class="row">
+        <label style="margin:0;color:var(--text);font-size:14px;display:flex;gap:6px;align-items:center">
+          <input type="checkbox" id="ts" checked> Timestamps</label>
+        <button class="btn" id="copy" type="button">Copy</button>
+      </div>
     </div>
     <pre class="out" id="out"></pre>
   </section>
@@ -59,7 +63,7 @@
     <p class="hint">These PNGs on the timeline aren't named <code>title---channel---clipper.png</code>. Most are images or
       screenshots; leave those blank. If one is a lower third you renamed (e.g. <code>kbh.png</code>), fill in who to credit.
       Answers are remembered in this browser.</p>
-    <div class="tablewrap"><table><thead><tr><th>PNG</th><th>Channel</th><th>Clipper</th><th>YouTube?</th></tr></thead>
+    <div class="tablewrap"><table><thead><tr><th>PNG</th><th>Title</th><th>Channel</th><th>Clipper</th><th>YouTube?</th></tr></thead>
       <tbody id="renamed"></tbody></table></div>
   </details>
 
@@ -81,12 +85,13 @@ const store = {
 };
 const linkEdits = store.get("mc-links", {});           // channel (lowercase) -> link
 const renamedEdits = store.get("mc-renamed", {          // png name (lowercase) -> {channel, clipper, yt}
-  "kbh.png": { channel: "kbhexe", clipper: "kbh_exe", yt: true },
-  "secondary.png": { channel: "Sunyhero", clipper: "SunyHero", yt: false },
+  "kbh.png": { title: "First stage 3 astra attempt", channel: "kbhexe", clipper: "kbh_exe", yt: true },
+  "secondary.png": { title: "DP SECONDARY QUANAH", channel: "Sunyhero", clipper: "SunyHero", yt: false },
 });
 
 const $ = id => document.getElementById(id);
 let seqs = [], active = 0, unnamed = [];
+let timestampsOn = store.get("mc-timestamps", true);
 const auto = new Map();                                   // channel lowercase -> {link, kind} (looked up)
 
 // ---- XML parsing (mirrors description_from_xml.py) ----
@@ -121,7 +126,13 @@ function topSequences(doc) {
   return out.filter(s => kid(s, "media/video"));
 }
 
+// File names swap Windows-illegal characters for full-width lookalikes; turn them back for the chapter text
+const UNSAFE = { "＆": "&", "＃": "#", "％": "%", "？": "?", "：": ":", "＊": "*", "＜": "<", "＞": ">", "｜": "|", "＂": '"', "＼": "\\", "／": "/" };
+const cleanTitle = t => t.replace(/^\d{2} /, "").replace(/_\d+$/, "").replace(/[＆＃％？：＊＜＞｜＂＼／]/g, c => UNSAFE[c]).trim();
+
 function lowerThirds(seq) {
+  const tb = parseInt(txt(seq, "rate/timebase")) || 60;
+  const fps = txt(seq, "rate/ntsc").toUpperCase() === "TRUE" ? tb * 1000 / 1001 : tb;
   const found = [];
   for (const tr of kids(kid(seq, "media/video"), "track")) {
     let lastTrans = null;
@@ -140,12 +151,12 @@ function lowerThirds(seq) {
   }
   found.sort((a, b) => a[0] - b[0]);
   const rows = [], seen = new Set();
-  for (const [, n] of found) {
+  for (const [start, n] of found) {
     if (seen.has(n)) continue;                         // same graphic cut into pieces
     seen.add(n);
-    const base = n.slice(0, -4), parts = base.split("---");
-    if (parts.length === 3) rows.push({ channel: parts[1].trim(), clipper: parts[2].trim() });
-    else rows.push({ png: n });
+    const base = n.slice(0, -4), parts = base.split("---"), sec = Math.max(0, start) / fps;
+    if (parts.length === 3) rows.push({ title: cleanTitle(parts[0]), channel: parts[1].trim(), clipper: parts[2].trim(), sec });
+    else rows.push({ png: n, sec });
   }
   return rows;
 }
@@ -180,11 +191,36 @@ function resolvedRows(rows) {
   return rows.map(r => {
     if (!r.png) return r;
     const e = renamedEdits[r.png.toLowerCase()];
-    return e && e.channel ? { channel: e.channel, clipper: e.clipper || "", yt: e.yt } : null;
+    return e && e.channel ? { channel: e.channel, clipper: e.clipper || "", yt: e.yt, sec: r.sec,
+                              title: e.title || r.png.replace(/\.png$/i, "") } : null;
   }).filter(Boolean);
 }
 
+// YouTube chapters: the first must be 0:00 and each must last at least 10 s, so a clip that starts
+// under 10 s after the previous kept one is left out (its credit still appears below).
+function stamp(s) {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+function chapters(rows) {
+  const out = [];
+  let last = -Infinity;
+  for (const r of [...rows].sort((a, b) => a.sec - b.sec)) {
+    const t = out.length ? r.sec : 0;
+    if (t - last < 10) continue;
+    out.push(`${stamp(t)} ${r.title}`);
+    last = t;
+  }
+  return out;
+}
+
 function description(rows) {
+  const ch = timestampsOn ? chapters(rows) : [];
+  return (ch.length ? ch.join("\n") + "\n\n" : "") + credits(rows);
+}
+
+function credits(rows) {
   const creators = [], seen = new Set();
   for (const r of rows) {
     const k = r.channel.toLowerCase();
@@ -231,6 +267,7 @@ function renderAll() {
   $("renamed").innerHTML = pngs.map(p => {
     const e = renamedEdits[p.toLowerCase()] || {};
     return `<tr><td>${esc(p)}</td>
+      <td><input type="text" data-png="${esc(p)}" data-f="title" value="${esc(e.title || "")}" placeholder="for the timestamp"></td>
       <td><input type="text" data-png="${esc(p)}" data-f="channel" value="${esc(e.channel || "")}" placeholder="channel"></td>
       <td><input type="text" data-png="${esc(p)}" data-f="clipper" value="${esc(e.clipper || "")}" placeholder="clipper"></td>
       <td><input type="checkbox" data-png="${esc(p)}" data-f="yt" ${e.yt ? "checked" : ""}></td></tr>`;
@@ -267,6 +304,8 @@ async function load(file) {
   } catch (e) { $("status").textContent = e.message; $("status").classList.add("warn"); }
 }
 
+$("ts").checked = timestampsOn;
+$("ts").addEventListener("change", e => { timestampsOn = e.target.checked; store.set("mc-timestamps", timestampsOn); renderAll(); });
 $("file").addEventListener("change", e => e.target.files[0] && load(e.target.files[0]));
 const drop = $("drop");
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
