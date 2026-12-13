@@ -229,14 +229,18 @@ $("icon").addEventListener("change", async e => {
   uploaded = await loadImg(URL.createObjectURL(f)); update();
 });
 $("iconReset").addEventListener("click", () => { uploaded = null; $("icon").value = ""; update(); });
-$("download").addEventListener("click", async () => { await update(); save(await toBlob($("cv")), fileName(current())); });
+$("download").addEventListener("click", async () => {
+  await update();
+  const blob = await toBlob($("cv")), name = fileName(current());
+  if (window.MC_PANEL) MC_PANEL.writeAll([{ blob, name }]); else save(blob, name);
+});
 
 // ---- Batch ----
 $("batchBtn").addEventListener("click", async () => {
   const rows = $("batch").value.split("\n").map(l => l.trim()).filter(Boolean).map(l => l.split("|").map(s => s.trim()));
   if (!rows.length) { $("batchStatus").textContent = "Add at least one line."; return; }
   $("batchBtn").disabled = true;
-  const zip = new JSZip(), names = new Set(), problems = [];
+  const zip = window.MC_PANEL ? null : new JSZip(), files = [], names = new Set(), problems = [];
   for (const [i, r] of rows.entries()) {
     const [title = "", rawChan = "", clipper = "", line = ""] = r;
     const yt = rawChan.startsWith("@"), channel = rawChan.replace(/^@/, "");
@@ -249,14 +253,17 @@ $("batchBtn").addEventListener("click", async () => {
     let name = fileName(g), k = 2;
     while (names.has(name)) name = fileName({ ...g, title: `${title}_${k++}` });
     names.add(name);
-    zip.file(name, await toBlob(c));
+    const blob = await toBlob(c);
+    if (zip) zip.file(name, blob); else files.push({ blob, name });
   }
-  save(await zip.generateAsync({ type: "blob" }), `lower_thirds_${new Date().toISOString().slice(0, 10)}.zip`);
-  $("batchStatus").textContent = `${rows.length} graphics zipped.` + (problems.length ? " Check: " + problems.join("; ") : "");
+  if (zip) save(await zip.generateAsync({ type: "blob" }), `lower_thirds_${new Date().toISOString().slice(0, 10)}.zip`);
+  else await MC_PANEL.writeAll(files);
+  $("batchStatus").textContent = `${rows.length} graphics ${zip ? "zipped" : "saved"}.` + (problems.length ? " Check: " + problems.join("; ") : "");
   $("batchBtn").disabled = false;
 });
 
 document.fonts.load(font(68)).then(update);
 </script>
+<script src="assets/panel.js"></script>
 </body>
 </html>

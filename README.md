@@ -33,3 +33,14 @@ A static page that makes MapleClips lower-third PNGs in the browser. They're 108
 Everything runs in the browser. There's no server, and nothing you type is stored.
 
 Font: Maplestory Bold (Nexon's free MapleStory typeface).
+
+## Premiere Pro panel
+
+The lower-thirds page also runs as a panel inside Premiere Pro (2021 or newer). In the panel you pick a save folder once. **Save PNG** and **Save all** then write the PNGs straight into it, and can import them into a bin (default "Lower Thirds") in the open project.
+
+Install (Windows):
+1. On GitHub, click **Code > Download ZIP** and unzip it anywhere.
+2. Double-click `install-premiere-panel.bat`. It allows unsigned panels (`PlayerDebugMode`) and copies the folder to `%APPDATA%\Adobe\CEP\extensions\MapleClips`.
+3. Restart Premiere and open **Window > Extensions > MapleClips Lower Thirds**.
+
+On a Mac, run `install-premiere-panel.command` instead. To update, download the zip again and re-run the installer.
