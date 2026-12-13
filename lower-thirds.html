@@ -20,7 +20,7 @@
       <div>
         <label>Platform</label>
         <div class="seg" id="platform">
-          <button data-p="twitch" class="on">Twitch (ttv/)</button><button data-p="youtube">YouTube (yt/)</button>
+          <button data-p="twitch" class="on">Twitch (ttv/)</button><button data-p="youtube">YouTube (yt/@)</button>
         </div>
       </div>
       <div><label for="channel">Channel</label><input id="channel" type="text" value="Sunyhero"></div>
@@ -142,7 +142,7 @@ function render(canvas, {title, channel, clipper, line, youtube, icon, iconIsLog
     iconW = ICON_SIZE; textX = PAD + ICON_SIZE + TEXT_GAP;
   }
 
-  const prefix = youtube ? "yt/" : "ttv/";
+  const prefix = youtube ? "yt/@" : "ttv/";
   drawText(ctx, prefix, textX * S, TTV_Y * S, TTV_SIZE * S, youtube ? YT_RED : TTV_PURPLE);
   const prefixW = textW(prefix, TTV_SIZE * S) / S + PREFIX_GAP;
   const cSize = fitSize(channel, TTV_SIZE, MAX_TEXT_W - iconW - TEXT_GAP - prefixW);

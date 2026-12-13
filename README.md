@@ -16,7 +16,7 @@ A static page that makes MapleClips lower-third PNGs in the browser. They're 108
 
 **Single graphic**
 - Fill in the title, channel and clipper.
-- Pick Twitch (`ttv/`) or YouTube (`yt/`).
+- Pick Twitch (`ttv/`) or YouTube (`yt/@`).
 - Optionally replace the "Clipped by" line, e.g. `Twitch: zibyxd`.
 - Click **Download PNG**.
 - File names follow `title---channel---clipper.png`. Windows-illegal characters become full-width lookalikes, so `description_from_xml.py` can still read them.
