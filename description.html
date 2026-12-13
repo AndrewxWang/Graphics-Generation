@@ -216,9 +216,14 @@ function chapters(rows) {
 }
 
 function description(rows) {
+  // Order: creators + clippers, submit link, timestamps, hashtags
   const ch = timestampsOn ? chapters(rows) : [];
-  return (ch.length ? ch.join("\n") + "\n\n" : "") + credits(rows);
+  return credits(rows) + "\n" + SUBMIT +
+    (ch.length ? "\nTimestamps:\n" + ch.join("\n") + "\n" : "") +
+    "\n" + HASHTAGS + "\n";
 }
+const SUBMIT = "Want to submit a clip to be featured in the next video?\nhttps://tinyurl.com/mapleclips\n";
+const HASHTAGS = "#maplestory #clips #twitch";
 
 function credits(rows) {
   const creators = [], seen = new Set();
